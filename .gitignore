@@ -1,1 +1,17 @@
-.pdf
+# IDE
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.ipynb_checkpoints/
+
+
+
+results/
+*.pdf
+*.log
