@@ -15,3 +15,7 @@ venv/
 results/
 *.pdf
 *.log
+
+
+
+*.jsonl
