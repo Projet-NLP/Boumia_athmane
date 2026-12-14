@@ -10,7 +10,7 @@ from gensim.models import FastText
 # =========================================================
 # CONFIGURATION
 # =========================================================
-INPUT_FILE = "data/processed/processed.jsonl"
+INPUT_FILE = "data/processed/student_4_preprocessed.jsonl"
 OUTPUT_DIR = "data/vectorized"
 MAX_FEATURES = 5000  # Keep this limit to prevent the "Curse of Dimensionality"
 
