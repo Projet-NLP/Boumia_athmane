@@ -17,8 +17,3 @@ results/
 *.log
 
 
-
-*.jsonl
-
-
-data/
