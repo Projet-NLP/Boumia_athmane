@@ -3,13 +3,11 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# Set a beautiful visual style for the charts
+
 sns.set_theme(style="whitegrid", palette="muted")
 plt.rcParams.update({'font.size': 12})
 
-# =========================================================
-# 1. DATA FROM YOUR CV RESULTS
-# =========================================================
+
 cv_data = {
     'Model': ['SVM', 'Decision Tree', 'Random Forest', 'KNN', 'Logistic Regression'],
     'Accuracy': [0.8724, 0.8362, 0.9029, 0.8714, 0.8952],
@@ -21,13 +19,10 @@ cv_data = {
 df_cv = pd.DataFrame(cv_data)
 df_cv.set_index('Model', inplace=True)
 
-# =========================================================
-# 2. CHART 1: CROSS-VALIDATION SCORES (GROUPED BAR CHART)
-# =========================================================
+
 print("Generating Validation Set Bar Chart...")
 fig, ax = plt.subplots(figsize=(12, 6))
 
-# Plot the grouped bar chart
 df_cv.plot(kind='bar', ax=ax, width=0.8, edgecolor='black', alpha=0.8)
 
 # Formatting
@@ -43,9 +38,7 @@ plt.tight_layout()
 plt.savefig("data/vectorized/cv_bar_chart.png", dpi=300)
 plt.show()
 
-# =========================================================
-# 3. CHART 2: TEST SET CONFUSION MATRIX (HEATMAP)
-# =========================================================
+
 print("\nGenerating Test Set Confusion Matrix Heatmap...")
 # Perfect Confusion Matrix from your final Test Set evaluation
 cm_test = np.array([[8, 0], 
@@ -70,4 +63,4 @@ plt.tight_layout()
 plt.savefig("data/vectorized/test_confusion_matrix.png", dpi=300)
 plt.show()
 
-print("✅ Charts saved successfully in 'data/vectorized/' folder!")
+print(" Charts saved successfully in 'data/vectorized/' folder!")

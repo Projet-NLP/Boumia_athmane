@@ -9,9 +9,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import RepeatedStratifiedKFold, cross_validate, GridSearchCV
 from sklearn.metrics import confusion_matrix
 
-# =========================================================
-# 1. LOAD DATA (STRICTLY SEPARATE)
-# =========================================================
+
 print("Loading vectorized data...")
 # Labels
 y_train = np.load("data/vectorized/y_train.npy")
@@ -21,9 +19,7 @@ y_test = np.load("data/vectorized/y_test.npy")
 X_train_hybrid = load_npz("data/vectorized/X_train_hybrid.npz").tocsr()
 X_test_hybrid = load_npz("data/vectorized/X_test_hybrid.npz").tocsr()
 
-# =========================================================
-# 2. DEFINE MODELS & HYPERPARAMETER GRIDS
-# =========================================================
+
 model_configs = {
     "SVM": {
         "model": SVC(random_state=42),
@@ -47,13 +43,11 @@ model_configs = {
     }
 }
 
-# =========================================================
-# 3. EVALUATE WITH TUNING & REPEATED K-FOLD (TRAIN ONLY)
-# =========================================================
+
 def evaluate_cv_tuned(X_train, y_train, method_name):
     print(f"\n--- Tuning & 5x5 Cross Validation (Train Only): {method_name} ---")
     results = []
-    best_models = {} # To store the tuned models for the final test
+    best_models = {} 
     
     # Repeated K-Fold runs 5 folds, 5 times (25 evaluations total)
     cv = RepeatedStratifiedKFold(n_splits=5, n_repeats=5, random_state=42)
@@ -63,7 +57,7 @@ def evaluate_cv_tuned(X_train, y_train, method_name):
         
         # Set up Grid Search
         grid = GridSearchCV(config["model"], config["params"], cv=cv, scoring='f1_weighted', n_jobs=-1)
-        grid.fit(X_train, y_train) # <--- ONLY TRAINING DATA
+        grid.fit(X_train, y_train) # 
         
         # Get the best model
         best_model = grid.best_estimator_
@@ -91,9 +85,7 @@ def evaluate_cv_tuned(X_train, y_train, method_name):
         
     return results, best_models
 
-# =========================================================
-# 4. CONFUSION MATRIX (TEST DATA)
-# =========================================================
+
 def show_confusion_matrix(model, X_train, X_test, y_train, y_test, model_name):
     # Train on the full training set
     model.fit(X_train, y_train)
@@ -105,25 +97,20 @@ def show_confusion_matrix(model, X_train, X_test, y_train, y_test, model_name):
     print(pd.DataFrame(cm, index=["Actual Economie", "Actual Sci-Fi"], 
                            columns=["Pred Economie", "Pred Sci-Fi"]))
 
-# =========================================================
-# 5. MAIN EXECUTION
-# =========================================================
 if __name__ == "__main__":
     all_results = []
     
-    # 1. Run Tuning and CV ONLY on the training data
     results, best_models = evaluate_cv_tuned(X_train_hybrid, y_train, "Hybrid Tuned")
     all_results.extend(results)
 
-    # 2. Final Report
+
     results_df = pd.DataFrame(all_results)
     print("\n" + "="*80)
     print("FINAL OPTIMIZED RESULTS (No Data Leakage)")
     print("="*80)
     print(results_df.to_markdown(index=False))
     
-    # 3. Evaluate the BEST model on the unseen Test Set
+   
     print("\nEvaluating the best model on the untouched Test Set...")
     
-    # We use the best SVM found during GridSearch
     show_confusion_matrix(best_models["SVM"], X_train_hybrid, X_test_hybrid, y_train, y_test, "Hybrid SVM")

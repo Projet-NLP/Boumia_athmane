@@ -23,7 +23,6 @@ HEADERS = {
 
 DELAY  = 1.5
 
-# Choosing themes
 THEMES = {
     "economie":        {"label_ar": "اقتصاد",    "cat": f"{BASE_URL}/books/categories/economics/",       "out": Path("results/economy")},
     "science_fiction": {"label_ar": "خيال علمي", "cat": f"{BASE_URL}/books/categories/science.fiction/", "out": Path("results/sci-fi")},
@@ -85,7 +84,6 @@ def list_book_on_page(cat_page_url: str) -> list[tuple[str, str]]:
     soup = BeautifulSoup(fetch(cat_page_url), "html.parser")
     books = []
     
-    # TODO: change select to somthing else later (matching the teacher's pdf)
     for li in soup.select("li.bookCover"):
         a = li.find("a", href=True)
         if not a: 
@@ -114,7 +112,7 @@ def list_all_books(theme_cfg: dict, max_books: int) -> list[tuple[str, str]]:
     base = theme_cfg["cat"].rstrip("/")
     found, seen, page = [], set(), 1
     
-    while len(found) < max_books and page <= 20: #  there is 20 books per page
+    while len(found) < max_books and page <= 20: # there is 20 books per page
         page_url = base + "/" if page == 1 else f"{base}/{page}/"
         try:
             page_books = list_book_on_page(page_url)
@@ -139,8 +137,6 @@ def list_all_books(theme_cfg: dict, max_books: int) -> list[tuple[str, str]]:
 
 # Parsing the book page ---------------------------------
 
-
-
 def find_read_links(book_url:str) -> dict:
     """
     return {
@@ -154,13 +150,11 @@ def find_read_links(book_url:str) -> dict:
     
     title = ""
     for sel in ("article.book h2", "[class*='bookTitle']", "[class*='book-title']", "meta[property='og:title']"):
-        # TODO: change the select to one of the teacher's or just ask her
         el = soup.select_one(sel)
         if el:
             title = (el.get("content") if el.name == "meta" else el.get_text(" ", strip=True)) or ""
             if title: 
                 break
-    # -------- TODO: remove this of needed ------------
     author = "غير معروف"
     for sel in ("article.book .author a", "a[href*='/authors/']", "[class*='author']"):
         el = soup.select_one(sel)

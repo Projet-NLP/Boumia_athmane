@@ -8,9 +8,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import precision_score, recall_score, f1_score
 
-# =========================================================
-# 1. LOAD DATA
-# =========================================================
+
 print("Loading vectorized data...")
 # Labels
 y_train = np.load("data/vectorized/y_train.npy")
@@ -20,13 +18,11 @@ y_test = np.load("data/vectorized/y_test.npy")
 X_train_ft = np.load("data/vectorized/X_train_fasttext.npy")
 X_test_ft = np.load("data/vectorized/X_test_fasttext.npy")
 
-# Hybrid Vectors (TF-IDF + FastText)
+
 X_train_hybrid = load_npz("data/vectorized/X_train_hybrid.npz").tocsr()
 X_test_hybrid = load_npz("data/vectorized/X_test_hybrid.npz").tocsr()
 
-# =========================================================
-# 2. DEFINE MODELS (From the Article)
-# =========================================================
+
 models = {
     "SVM": SVC(kernel='linear', random_state=42),
     "Decision Tree": DecisionTreeClassifier(random_state=42),
@@ -35,9 +31,7 @@ models = {
     "Logistic Regression": LogisticRegression(max_iter=1000, random_state=42)
 }
 
-# =========================================================
-# 3. EVALUATION FUNCTION
-# =========================================================
+
 def evaluate_models(X_train, X_test, method_name):
     results = []
     
@@ -49,15 +43,14 @@ def evaluate_models(X_train, X_test, method_name):
         # Predict
         y_pred = model.predict(X_test)
         
-        # Calculate Article Metrics (Weighted for multi-class)
+        
         precision = precision_score(y_test, y_pred, average='weighted', zero_division=0)
         recall = recall_score(y_test, y_pred, average='weighted', zero_division=0)
         f1 = f1_score(y_test, y_pred, average='weighted', zero_division=0)
         
-        # Print immediately
         print(f"  {name:20s} | Precision: {precision:.4f} | Recall: {recall:.4f} | F1: {f1:.4f}")
         
-        # Save for the final table
+        
         results.append({
             "Vectorization Method": method_name,
             "Classifier": name,
@@ -68,24 +61,16 @@ def evaluate_models(X_train, X_test, method_name):
         
     return results
 
-# =========================================================
-# 4. MAIN EXECUTION
-# =========================================================
+
 if __name__ == "__main__":
     all_results = []
     
-    # Test 1: FastText Only
     all_results.extend(evaluate_models(X_train_ft, X_test_ft, "FastText Only"))
     
-    # Test 2: Hybrid Method (TF-IDF + FastText)
     all_results.extend(evaluate_models(X_train_hybrid, X_test_hybrid, "Hybrid (TF-IDF + FastText)"))
 
-    # =========================================================
-    # 5. FINAL REPORT
-    # =========================================================
     results_df = pd.DataFrame(all_results)
     
-    # Save to CSV
     results_df.to_csv("data/vectorized/final_results.csv", index=False)
     
     print("\n" + "="*80)

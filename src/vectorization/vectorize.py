@@ -7,18 +7,14 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import LabelEncoder
 from gensim.models import FastText
 
-# =========================================================
-# CONFIGURATION
-# =========================================================
+
 INPUT_FILE = "data/processed/student_4_preprocessed.jsonl"
 OUTPUT_DIR = "data/vectorized"
-MAX_FEATURES = 5000  # Keep this limit to prevent the "Curse of Dimensionality"
+MAX_FEATURES = 5000  # To avoid Curse of Dimensionality
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# =========================================================
-# 1. LOAD DATA
-# =========================================================
+
 def load_data(filepath):
     data = []
     with open(filepath, 'r', encoding='utf-8') as f:
@@ -32,9 +28,7 @@ def load_data(filepath):
     
     return train_df, test_df
 
-# =========================================================
-# 2. VECTORIZATION METHODS
-# =========================================================
+
 def vectorize_fasttext(train_df, test_df):
     """FastText (Sub-word embeddings) - UPGRADED"""
     print("  -> Training FastText (200 dimensions, 30 epochs)...")
@@ -58,27 +52,24 @@ def vectorize_hybrid(train_df, test_df, X_train_ft, X_test_ft):
     """Hybrid (TF-IDF + FastText) - UPGRADED"""
     print("  -> Creating Hybrid (TF-IDF Bigrams + FastText) features...")
     
-    # UPGRADE: Added ngram_range=(1, 2) to capture word pairs
     vectorizer = TfidfVectorizer(max_features=MAX_FEATURES, min_df=2, ngram_range=(1, 2))
     X_train_tfidf = vectorizer.fit_transform(train_df['text_clean'])
     X_test_tfidf = vectorizer.transform(test_df['text_clean'])
     
-    # Stack TF-IDF and FastText side-by-side
+    # put TF-IDF and FastText side-by-side
     X_train_hybrid = hstack([X_train_tfidf, X_train_ft])
     X_test_hybrid = hstack([X_test_tfidf, X_test_ft])
     
     return X_train_hybrid, X_test_hybrid
 
-# =========================================================
-# 3. MAIN EXECUTION
-# =========================================================
+
 def main():
     print("Loading preprocessed data...")
     train_df, test_df = load_data(INPUT_FILE)
     
     print(f"Train instances: {len(train_df)} | Test instances: {len(test_df)}")
     
-    # --- 1. Save Target Labels (y_train, y_test) ---
+    # Save Target Labels
     print("\nEncoding and saving target labels...")
     le = LabelEncoder()
     le.fit(pd.concat([train_df['theme'], test_df['theme']]))
@@ -93,21 +84,21 @@ def main():
     with open(f"{OUTPUT_DIR}/label_mapping.json", "w", encoding="utf-8") as f:
         json.dump(label_mapping, f, ensure_ascii=False, indent=4)
 
-    # --- 2. FastText ---
+    # FastText 
     print("\n[1/2] FastText Embeddings")
     X_train_ft, X_test_ft = vectorize_fasttext(train_df, test_df)
     np.save(f"{OUTPUT_DIR}/X_train_fasttext.npy", X_train_ft)
     np.save(f"{OUTPUT_DIR}/X_test_fasttext.npy", X_test_ft)
     print(f"      Shape: {X_train_ft.shape}")
 
-    # --- 3. Hybrid ---
+    # Hybrid
     print("\n[2/2] Hybrid (TF-IDF + FastText)")
     X_train_hybrid, X_test_hybrid = vectorize_hybrid(train_df, test_df, X_train_ft, X_test_ft)
     save_npz(f"{OUTPUT_DIR}/X_train_hybrid.npz", X_train_hybrid)
     save_npz(f"{OUTPUT_DIR}/X_test_hybrid.npz", X_test_hybrid)
     print(f"      Shape: {X_train_hybrid.shape}")
 
-    print(f"\n✅ Vectorization complete! All files saved to '{OUTPUT_DIR}/'")
+    print(f"\n Vectorization complete! All files saved to '{OUTPUT_DIR}/'")
 
 if __name__ == "__main__":
     main()

@@ -31,16 +31,15 @@ print("3. VIEWING HYBRID MATRIX (X_train_hybrid.npz)")
 print("=====================================================")
 X_train_hybrid = load_npz("data/vectorized/X_train_hybrid.npz")
 
-# THE FIX: Convert to CSR format to allow row indexing
+
 X_train_hybrid = X_train_hybrid.tocsr()
 
 print(f"Matrix Shape: {X_train_hybrid.shape} (Books x [TF-IDF features + 100 FastText features])")
 print("Because this matrix is mostly zeros (sparse), we show the non-zero features for the first book:")
 
-# Now this works perfectly
+
 first_book_features = X_train_hybrid[0].toarray()[0]
 
-# Find the indices where the values are NOT zero
 non_zero_indices = np.nonzero(first_book_features)[0]
 non_zero_values = first_book_features[non_zero_indices]
 
