@@ -7,7 +7,7 @@ import pandas as pd
 from gensim.models import FastText
 from scipy.sparse import hstack, save_npz
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.preprocessing import LabelEncoder
+from sklearn.preprocessing import LabelEncoder, normalize
 
 INPUT_FILE = "data/processed/student_4_preprocessed.jsonl"
 OUTPUT_DIR = "data/vectorized"
@@ -20,6 +20,8 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 
 def stable_hash(s):
+    """Deterministic hash. Gensim's default uses Python's hash(), which changes
+    between launches unless PYTHONHASHSEED is set."""
     return zlib.crc32(str(s).encode("utf-8"))
 
 
@@ -41,7 +43,7 @@ def vectorize_fasttext(train_df, test_df):
     print(f"  -> Training FastText ({FT_DIM} dimensions, {FT_EPOCHS} epochs)...")
     train_sentences = train_df["tokens"].tolist()
 
-    
+    # workers=1 + seed + stable hashfxn => identical vectors at every run
     ft_model = FastText(
         vector_size=FT_DIM, window=5, min_count=1,
         workers=1, seed=SEED, hashfxn=stable_hash,
@@ -73,6 +75,13 @@ def vectorize_hybrid(X_train_tfidf, X_test_tfidf, X_train_ft, X_test_ft):
     X_train_hybrid = hstack([X_train_tfidf, X_train_ft]).tocsr()
     X_test_hybrid = hstack([X_test_tfidf, X_test_ft]).tocsr()
     return X_train_hybrid, X_test_hybrid
+
+
+def vectorize_hybrid_norm(X_train_tfidf, X_test_tfidf, X_train_ft, X_test_ft):
+    """Hybrid v2 = TF-IDF block + L2-normalised FastText block (both blocks have norm 1)."""
+    X_train_h = hstack([X_train_tfidf, normalize(X_train_ft, norm="l2")]).tocsr()
+    X_test_h = hstack([X_test_tfidf, normalize(X_test_ft, norm="l2")]).tocsr()
+    return X_train_h, X_test_h
 
 
 def compute_stats(train_df, test_df, X_train_tfidf, X_train_ft, X_train_hybrid):
@@ -123,7 +132,7 @@ def main():
     with open(f"{OUTPUT_DIR}/label_mapping.json", "w", encoding="utf-8") as f:
         json.dump(label_mapping, f, ensure_ascii=False, indent=4)
 
-    # Book metadata, same row order as the matrices (lets us name misclassified books)
+    
     for split, df in (("train", train_df), ("test", test_df)):
         meta = df[["id", "title", "author", "theme"]].to_dict(orient="records")
         with open(f"{OUTPUT_DIR}/books_{split}.json", "w", encoding="utf-8") as f:
@@ -152,6 +161,14 @@ def main():
     print(f"      Shape: {X_train_hybrid.shape}")
 
     
+    print("\n[extra] Hybrid with L2-normalised FastText block")
+    X_train_hn, X_test_hn = vectorize_hybrid_norm(
+        X_train_tfidf, X_test_tfidf, X_train_ft, X_test_ft)
+    save_npz(f"{OUTPUT_DIR}/X_train_hybrid_norm.npz", X_train_hn)
+    save_npz(f"{OUTPUT_DIR}/X_test_hybrid_norm.npz", X_test_hn)
+    print(f"      Shape: {X_train_hn.shape}")
+
+    # Statistics quoted in the report
     stats = compute_stats(train_df, test_df, X_train_tfidf, X_train_ft, X_train_hybrid)
     with open(f"{OUTPUT_DIR}/vectorization_stats.json", "w", encoding="utf-8") as f:
         json.dump(stats, f, indent=2)
