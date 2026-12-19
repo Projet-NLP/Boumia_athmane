@@ -1,0 +1,11 @@
+Vectorization Method,Classifier,Precision,Recall,F1-Score
+FastText Only,SVM,1.0,1.0,1.0
+FastText Only,Decision Tree,1.0,1.0,1.0
+FastText Only,Random Forest,1.0,1.0,1.0
+FastText Only,KNN,1.0,1.0,1.0
+FastText Only,Logistic Regression,1.0,1.0,1.0
+Hybrid (TF-IDF + FastText),SVM,1.0,1.0,1.0
+Hybrid (TF-IDF + FastText),Decision Tree,0.875,0.875,0.875
+Hybrid (TF-IDF + FastText),Random Forest,1.0,1.0,1.0
+Hybrid (TF-IDF + FastText),KNN,1.0,1.0,1.0
+Hybrid (TF-IDF + FastText),Logistic Regression,1.0,1.0,1.0

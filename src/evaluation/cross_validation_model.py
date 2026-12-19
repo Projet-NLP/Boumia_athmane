@@ -1,116 +1,129 @@
+
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+
+import argparse
+import json
+
 import numpy as np
 import pandas as pd
-from scipy.sparse import load_npz
-from sklearn.svm import SVC
-from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import RepeatedStratifiedKFold, cross_validate, GridSearchCV
-from sklearn.metrics import confusion_matrix
+from sklearn.base import clone
+from sklearn.model_selection import (GridSearchCV, RepeatedStratifiedKFold,
+                                     StratifiedKFold, cross_validate)
+
+from common import (CLASSIFIERS, PARAM_GRIDS, REPS, RES_DIR, SCORING, SEED,
+                    default_models, load_label_names, load_meta,
+                    load_representations, prediction_rows, test_metrics)
 
 
-print("Loading vectorized data...")
-# Labels
-y_train = np.load("data/vectorized/y_train.npy")
-y_test = np.load("data/vectorized/y_test.npy")
-
-# Hybrid Vectors
-X_train_hybrid = load_npz("data/vectorized/X_train_hybrid.npz").tocsr()
-X_test_hybrid = load_npz("data/vectorized/X_test_hybrid.npz").tocsr()
-
-
-model_configs = {
-    "SVM": {
-        "model": SVC(random_state=42),
-        "params": {"kernel": ["linear", "rbf"], "C": [0.1, 1, 10]}
-    },
-    "Decision Tree": {
-        "model": DecisionTreeClassifier(random_state=42),
-        "params": {"max_depth": [5, 10, 20, None], "min_samples_split": [2, 5, 10]}
-    },
-    "Random Forest": {
-        "model": RandomForestClassifier(random_state=42),
-        "params": {"n_estimators": [100, 200, 300], "max_depth": [10, 20, None]}
-    },
-    "KNN": {
-        "model": KNeighborsClassifier(),
-        "params": {"n_neighbors": [3, 5, 7, 9], "weights": ["uniform", "distance"]}
-    },
-    "Logistic Regression": {
-        "model": LogisticRegression(max_iter=2000, random_state=42),
-        "params": {"C": [0.1, 1, 10], "solver": ["lbfgs", "liblinear"]}
-    }
-}
+def summarize(scores):
+    row = {}
+    for key in SCORING:
+        vals = scores[f"test_{key}"]
+        row[f"cv_{key}_mean"] = float(np.mean(vals))
+        row[f"cv_{key}_std"] = float(np.std(vals))
+    return row
 
 
-def evaluate_cv_tuned(X_train, y_train, method_name):
-    print(f"\n--- Tuning & 5x5 Cross Validation (Train Only): {method_name} ---")
-    results = []
-    best_models = {} 
-    
-    # Repeated K-Fold runs 5 folds, 5 times (25 evaluations total)
-    cv = RepeatedStratifiedKFold(n_splits=5, n_repeats=5, random_state=42)
-    
-    for name, config in model_configs.items():
-        print(f"  -> Tuning {name}...")
-        
-        # Set up Grid Search
-        grid = GridSearchCV(config["model"], config["params"], cv=cv, scoring='f1_weighted', n_jobs=-1)
-        grid.fit(X_train, y_train) # 
-        
-        # Get the best model
-        best_model = grid.best_estimator_
-        best_models[name] = best_model
-        
-        # Evaluate the best model
-        scores = cross_validate(best_model, X_train, y_train, cv=cv, # <--- ONLY TRAINING DATA
-                                scoring=['accuracy', 'precision_weighted', 'recall_weighted', 'f1_weighted'])
-        
-        acc = np.mean(scores['test_accuracy'])
-        prec = np.mean(scores['test_precision_weighted'])
-        rec = np.mean(scores['test_recall_weighted'])
-        f1 = np.mean(scores['test_f1_weighted'])
-        
-        print(f"     {name:20s} | Acc: {acc:.4f} | F1: {f1:.4f} | Best Params: {grid.best_params_}")
-        
-        results.append({
-            "Method": method_name,
-            "Classifier": name,
-            "CV Accuracy": round(acc, 4),
-            "CV Precision": round(prec, 4),
-            "CV Recall": round(rec, 4),
-            "CV F1-Score": round(f1, 4)
-        })
-        
-    return results, best_models
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reps", nargs="+", default=list(REPS), choices=list(REPS))
+    ap.add_argument("--skip-nested", action="store_true",
+                    help="skip the (slow) nested CV of the tuned models")
+    args = ap.parse_args()
 
+    print("Loading vectorized data...")
+    reps, y_train, y_test = load_representations()
+    label_names = load_label_names()
+    meta_test = load_meta("test")
+    RES_DIR.mkdir(exist_ok=True)
 
-def show_confusion_matrix(model, X_train, X_test, y_train, y_test, model_name):
-    # Train on the full training set
-    model.fit(X_train, y_train)
-    # Predict on the completely unseen test set
-    preds = model.predict(X_test)
-    cm = confusion_matrix(y_test, preds)
-    
-    print(f"\nConfusion Matrix for {model_name} (Test Set):")
-    print(pd.DataFrame(cm, index=["Actual Economie", "Actual Sci-Fi"], 
-                           columns=["Pred Economie", "Pred Sci-Fi"]))
+    outer_cv = RepeatedStratifiedKFold(n_splits=5, n_repeats=5, random_state=SEED)
+    inner_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+
+    default_rows, nested_rows, tuned_test_rows, tuned_preds = [], [], [], []
+    best_params = {}
+
+    for rep_key in args.reps:
+        X_train, X_test = reps[rep_key]
+        best_params[rep_key] = {}
+        print(f"\n{'=' * 70}\n{REPS[rep_key]}\n{'=' * 70}")
+
+        for name in CLASSIFIERS:
+            base = default_models()[name]
+
+            
+            sc = cross_validate(clone(base), X_train, y_train, cv=outer_cv,
+                                scoring=SCORING, n_jobs=-1)
+            row = {"representation": rep_key, "classifier": name, **summarize(sc)}
+            default_rows.append(row)
+            print(f"  {name:20s} default | CV acc: {row['cv_accuracy_mean']:.4f} "
+                  f"± {row['cv_accuracy_std']:.4f}")
+
+            
+            if not args.skip_nested:
+                est = GridSearchCV(clone(base), PARAM_GRIDS[name], cv=inner_cv,
+                                   scoring="f1_weighted", n_jobs=1)
+                sc = cross_validate(est, X_train, y_train, cv=outer_cv,
+                                    scoring=SCORING, n_jobs=-1)
+                row = {"representation": rep_key, "classifier": name, **summarize(sc)}
+                nested_rows.append(row)
+                print(f"  {name:20s} tuned   | CV acc: {row['cv_accuracy_mean']:.4f} "
+                      f"± {row['cv_accuracy_std']:.4f}  (nested)")
+
+            
+            gs = GridSearchCV(clone(base), PARAM_GRIDS[name], cv=inner_cv,
+                              scoring="f1_weighted", n_jobs=-1, refit=True)
+            gs.fit(X_train, y_train)
+            best_params[rep_key][name] = {
+                "params": gs.best_params_,
+                "inner_cv_f1": float(gs.best_score_),
+            }
+            y_pred = gs.predict(X_test)
+            m = test_metrics(y_test, y_pred)
+            n_ok = int((y_pred == y_test).sum())
+            tuned_test_rows.append({"representation": rep_key, "classifier": name,
+                                    "correct": n_ok, "n_test": len(y_test), **m})
+            tuned_preds += prediction_rows(rep_key, name, "tuned", meta_test,
+                                           y_test, y_pred, label_names)
+            print(f"  {name:20s} best params: {gs.best_params_} | "
+                  f"test acc: {m['accuracy']:.4f} ({n_ok}/{len(y_test)})")
+
+    # save 
+    def save(rows, filename):
+        if rows:
+            pd.DataFrame(rows).round(4).to_csv(RES_DIR / filename, index=False)
+
+    save(default_rows, "cv_default.csv")
+    save(nested_rows, "cv_tuned_nested.csv")
+    save(tuned_test_rows, "test_tuned.csv")
+    pd.DataFrame(tuned_preds).to_csv(RES_DIR / "test_predictions_tuned.csv",
+                                     index=False, encoding="utf-8-sig")
+    with open(RES_DIR / "best_params.json", "w", encoding="utf-8") as f:
+        json.dump(best_params, f, indent=2, default=str)
+
+    print("\n" + "=" * 80)
+    print("SUMMARY (accuracy, mean ± std over 25 folds)")
+    print("=" * 80)
+    for title, rows in (("DEFAULT parameters", default_rows),
+                        ("TUNED (nested CV)", nested_rows)):
+        if not rows:
+            continue
+        df = pd.DataFrame(rows)
+        df["accuracy"] = df.apply(
+            lambda r: f"{100 * r.cv_accuracy_mean:.1f} ± {100 * r.cv_accuracy_std:.1f}", axis=1)
+        table = df.pivot(index="classifier", columns="representation", values="accuracy")
+        table = table.reindex(CLASSIFIERS)[[r for r in REPS if r in table.columns]]
+        print(f"\n{title}\n{table.to_markdown()}")
+
+    print("\nTUNED models on the test set")
+    df = pd.DataFrame(tuned_test_rows)
+    df["acc"] = df["correct"].astype(str) + "/" + df["n_test"].astype(str)
+    print(df.pivot(index="classifier", columns="representation", values="acc")
+          .reindex(CLASSIFIERS).to_markdown())
+    print("\nFiles saved in results/")
+
 
 if __name__ == "__main__":
-    all_results = []
-    
-    results, best_models = evaluate_cv_tuned(X_train_hybrid, y_train, "Hybrid Tuned")
-    all_results.extend(results)
-
-
-    results_df = pd.DataFrame(all_results)
-    print("\n" + "="*80)
-    print("FINAL OPTIMIZED RESULTS (No Data Leakage)")
-    print("="*80)
-    print(results_df.to_markdown(index=False))
-    
-   
-    print("\nEvaluating the best model on the untouched Test Set...")
-    
-    show_confusion_matrix(best_models["SVM"], X_train_hybrid, X_test_hybrid, y_train, y_test, "Hybrid SVM")
+    main()
