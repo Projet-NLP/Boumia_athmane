@@ -1,0 +1,20 @@
+{
+  "n_train": 34,
+  "n_test": 16,
+  "train_vocab_size": 113515,
+  "test_tokens": 439887,
+  "oov_occurrences": 38433,
+  "oov_rate_occurrences": 0.08737016551978122,
+  "test_distinct_words": 73663,
+  "oov_distinct": 25895,
+  "oov_rate_distinct": 0.35153333423835575,
+  "oov_rate_mean_per_book": 0.1013335817192029,
+  "hybrid_shape_train": [
+    34,
+    5200
+  ],
+  "hybrid_density_train": 0.46286199095022623,
+  "tfidf_nonzero_terms_per_train_book": 2206.8823529411766,
+  "tfidf_block_mean_norm": 1.0000000000000009,
+  "fasttext_block_mean_norm": 5.407398223876953
+}

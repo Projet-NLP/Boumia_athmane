@@ -1,66 +1,79 @@
+
+import argparse
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+from common import CLASSIFIERS, REPS, RES_DIR, load_label_names
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--show", action="store_true")
+ap.add_argument("--cm-rep", default="hybrid", choices=list(REPS))
+ap.add_argument("--cm-clf", default="SVM", choices=CLASSIFIERS)
+args = ap.parse_args()
 
 sns.set_theme(style="whitegrid", palette="muted")
-plt.rcParams.update({'font.size': 12})
+plt.rcParams.update({"font.size": 12})
 
+# CV bar chart
+cv_default = pd.read_csv(RES_DIR / "cv_default.csv")
+series = {}  # label -> (means, stds)
+for rep_key, label in REPS.items():
+    d = cv_default[cv_default.representation == rep_key].set_index("classifier").reindex(CLASSIFIERS)
+    if d["cv_accuracy_mean"].notna().all():
+        series[label] = (d["cv_accuracy_mean"].values, d["cv_accuracy_std"].values)
 
-cv_data = {
-    'Model': ['SVM', 'Decision Tree', 'Random Forest', 'KNN', 'Logistic Regression'],
-    'Accuracy': [0.8724, 0.8362, 0.9029, 0.8714, 0.8952],
-    'Precision': [0.8992, 0.8721, 0.9141, 0.8961, 0.9114],
-    'Recall': [0.8724, 0.8362, 0.9029, 0.8714, 0.8952],
-    'F1-Score': [0.8680, 0.8330, 0.8999, 0.8683, 0.8936]
-}
+nested_path = RES_DIR / "cv_tuned_nested.csv"
+if nested_path.exists():
+    nested = pd.read_csv(nested_path)
+    d = nested[nested.representation == "hybrid"].set_index("classifier").reindex(CLASSIFIERS)
+    if d["cv_accuracy_mean"].notna().all():
+        series["Hybride (réglé, CV imbriquée)"] = (d["cv_accuracy_mean"].values,
+                                                   d["cv_accuracy_std"].values)
 
-df_cv = pd.DataFrame(cv_data)
-df_cv.set_index('Model', inplace=True)
-
-
-print("Generating Validation Set Bar Chart...")
-fig, ax = plt.subplots(figsize=(12, 6))
-
-df_cv.plot(kind='bar', ax=ax, width=0.8, edgecolor='black', alpha=0.8)
-
-# Formatting
-ax.set_title('Cross-Validation Performance (Train Set Only)', fontsize=16, fontweight='bold', pad=15)
-ax.set_ylabel('Score', fontsize=14)
-ax.set_xlabel('Machine Learning Model', fontsize=14)
-ax.set_ylim(0.75, 1.0) # Zoom in to show differences clearly
-ax.legend(loc='lower right', frameon=True, shadow=True)
-plt.xticks(rotation=0)
+fig, ax = plt.subplots(figsize=(13, 6))
+n = len(series)
+width = 0.8 / n
+x = np.arange(len(CLASSIFIERS))
+for i, (label, (means, stds)) in enumerate(series.items()):
+    ax.bar(x + (i - (n - 1) / 2) * width, means, width, yerr=stds, capsize=3,
+           label=label, edgecolor="black", alpha=0.85)
+ax.set_xticks(x)
+ax.set_xticklabels(CLASSIFIERS)
+ax.set_ylabel("Exactitude moyenne (CV 5x5)")
+ax.set_title("Validation croisée sur les livres d'entraînement (barres d'erreur = écart-type)",
+             fontsize=14, fontweight="bold", pad=15)
+lo = min(m.min() - s.max() for m, s in series.values())
+ax.set_ylim(max(0.0, lo - 0.05), 1.02)
+ax.legend(loc="lower right", frameon=True)
 plt.tight_layout()
+plt.savefig(RES_DIR / "cv_bar_chart.png", dpi=300)
+print(f"Saved {RES_DIR / 'cv_bar_chart.png'}")
 
-# Save the chart
-plt.savefig("data/vectorized/cv_bar_chart.png", dpi=300)
-plt.show()
-
-
-print("\nGenerating Test Set Confusion Matrix Heatmap...")
-# Perfect Confusion Matrix from your final Test Set evaluation
-cm_test = np.array([[8, 0], 
-                    [0, 8]])
+# test confusion matrix
+names = load_label_names()
+preds = pd.read_csv(RES_DIR / "test_predictions.csv")
+sel = preds[(preds.representation == args.cm_rep) & (preds.classifier == args.cm_clf)]
+cm = np.array([[((sel.true_label == t) & (sel.pred_label == p)).sum() for p in names]
+               for t in names])
 
 fig, ax = plt.subplots(figsize=(6, 5))
-
-# Create Heatmap
-sns.heatmap(cm_test, annot=True, fmt='d', cmap='Blues', cbar=False,
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", cbar=False,
             annot_kws={"size": 20, "weight": "bold"},
-            xticklabels=['Predicted Economie', 'Predicted Sci-Fi'],
-            yticklabels=['Actual Economie', 'Actual Sci-Fi'],
-            ax=ax)
-
-# Formatting
-ax.set_title('Final Test Set Confusion Matrix\n(Hybrid SVM)', fontsize=14, fontweight='bold', pad=15)
-plt.ylabel('True Label', fontsize=12, fontweight='bold')
-plt.xlabel('Predicted Label', fontsize=12, fontweight='bold')
+            xticklabels=[f"Prédit : {n}" for n in names],
+            yticklabels=[f"Réel : {n}" for n in names], ax=ax)
+ax.set_title(f"Matrice de confusion sur le test\n({REPS[args.cm_rep]}, {args.cm_clf})",
+             fontsize=14, fontweight="bold", pad=15)
+plt.ylabel("Classe réelle", fontsize=12, fontweight="bold")
+plt.xlabel("Classe prédite", fontsize=12, fontweight="bold")
 plt.tight_layout()
+plt.savefig(RES_DIR / "test_confusion_matrix.png", dpi=300)
+print(f"Saved {RES_DIR / 'test_confusion_matrix.png'}")
 
-# Save the chart
-plt.savefig("data/vectorized/test_confusion_matrix.png", dpi=300)
-plt.show()
-
-print(" Charts saved successfully in 'data/vectorized/' folder!")
+if args.show:
+    plt.show()

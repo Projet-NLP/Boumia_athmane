@@ -1,79 +1,54 @@
-import numpy as np
-import pandas as pd
-from scipy.sparse import load_npz
-from sklearn.svm import SVC
-from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import precision_score, recall_score, f1_score
 
+import pandas as pd
+
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "common"))
+
+
+
+from common import (CLASSIFIERS, REPS, RES_DIR, default_models, load_label_names,
+                    load_meta, load_representations, prediction_rows, test_metrics)
 
 print("Loading vectorized data...")
-# Labels
-y_train = np.load("data/vectorized/y_train.npy")
-y_test = np.load("data/vectorized/y_test.npy")
+reps, y_train, y_test = load_representations()
+label_names = load_label_names()
+meta_test = load_meta("test")
 
-# FastText Vectors
-X_train_ft = np.load("data/vectorized/X_train_fasttext.npy")
-X_test_ft = np.load("data/vectorized/X_test_fasttext.npy")
-
-
-X_train_hybrid = load_npz("data/vectorized/X_train_hybrid.npz").tocsr()
-X_test_hybrid = load_npz("data/vectorized/X_test_hybrid.npz").tocsr()
-
-
-models = {
-    "SVM": SVC(kernel='linear', random_state=42),
-    "Decision Tree": DecisionTreeClassifier(random_state=42),
-    "Random Forest": RandomForestClassifier(n_estimators=100, random_state=42),
-    "KNN": KNeighborsClassifier(n_neighbors=5),
-    "Logistic Regression": LogisticRegression(max_iter=1000, random_state=42)
-}
-
-
-def evaluate_models(X_train, X_test, method_name):
-    results = []
-    
-    print(f"\n--- Training models on {method_name} ---")
-    for name, model in models.items():
-        # Train
+results, predictions = [], []
+for rep_key, (X_train, X_test) in reps.items():
+    print(f"\n--- {REPS[rep_key]} ---")
+    models = default_models()
+    for name in CLASSIFIERS:
+        model = models[name]
         model.fit(X_train, y_train)
-        
-        # Predict
         y_pred = model.predict(X_test)
-        
-        
-        precision = precision_score(y_test, y_pred, average='weighted', zero_division=0)
-        recall = recall_score(y_test, y_pred, average='weighted', zero_division=0)
-        f1 = f1_score(y_test, y_pred, average='weighted', zero_division=0)
-        
-        print(f"  {name:20s} | Precision: {precision:.4f} | Recall: {recall:.4f} | F1: {f1:.4f}")
-        
-        
-        results.append({
-            "Vectorization Method": method_name,
-            "Classifier": name,
-            "Precision": round(precision, 4),
-            "Recall": round(recall, 4),
-            "F1-Score": round(f1, 4)
-        })
-        
-    return results
+        m = test_metrics(y_test, y_pred)
+        m["train_accuracy"] = float((model.predict(X_train) == y_train).mean())
+        n_ok = int((y_pred == y_test).sum())
+        print(f"  {name:20s} | Acc: {m['accuracy']:.4f} ({n_ok}/{len(y_test)}) "
+              f"| P: {m['precision']:.4f} | R: {m['recall']:.4f} | F1: {m['f1']:.4f}")
+        results.append({"representation": rep_key, "classifier": name,
+                        "correct": n_ok, "n_test": len(y_test), **m})
+        predictions += prediction_rows(rep_key, name, "default", meta_test,
+                                       y_test, y_pred, label_names)
 
+RES_DIR.mkdir(exist_ok=True)
+df = pd.DataFrame(results).round(4)
+df.to_csv(RES_DIR / "test_default.csv", index=False)
+pred_df = pd.DataFrame(predictions)
+pred_df.to_csv(RES_DIR / "test_predictions.csv", index=False, encoding="utf-8-sig")
 
-if __name__ == "__main__":
-    all_results = []
-    
-    all_results.extend(evaluate_models(X_train_ft, X_test_ft, "FastText Only"))
-    
-    all_results.extend(evaluate_models(X_train_hybrid, X_test_hybrid, "Hybrid (TF-IDF + FastText)"))
+print("\n" + "=" * 80)
+print("TEST RESULTS (default parameters), saved to results/test_default.csv")
+print("=" * 80)
+print(df.to_markdown(index=False))
 
-    results_df = pd.DataFrame(all_results)
-    
-    results_df.to_csv("data/vectorized/final_results.csv", index=False)
-    
-    print("\n" + "="*80)
-    print("FINAL RESULTS (Saved to data/vectorized/final_results.csv)")
-    print("="*80)
-    print(results_df.to_markdown(index=False))
+errors = pred_df[(~pred_df["correct"])]
+print("\nMisclassified test books:")
+if errors.empty:
+    print("  none")
+else:
+    for _, r in errors.iterrows():
+        print(f"  [{r['representation']} / {r['classifier']}] {r['title']} "
+              f"(true: {r['true_label']}, predicted: {r['pred_label']})")
